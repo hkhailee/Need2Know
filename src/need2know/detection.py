@@ -65,11 +65,6 @@ class Span:
     score: float
     recognizer: str
 
-    # What __repr__ does: It controls how a detected span prints in logs or error
-    # messages.
-    #
-    # It shows only the type, position and score, never the text, so a stray print or
-    # traceback can't leak a value.
     def __repr__(self) -> str:  # positions only, never the text
         return f"Span({self.entity_type}, {self.start}:{self.end}, {self.score:.2f})"
 
@@ -101,21 +96,12 @@ class SecretRecognizer(LocalRecognizer):
         re.compile(r"(?i)\bbearer\s+(?P<secret>[A-Za-z0-9_\-\.=]{16,})"),
     ]
 
-    # What __init__ does: It registers this recognizer with Presidio as the one that
-    # finds API_KEY entities.
     def __init__(self) -> None:
         super().__init__(supported_entities=["API_KEY"], name="SecretRecognizer")
 
-    # What load does: Presidio calls this to load a model. This recognizer is only
-    # regular expressions, so there is nothing to load.
     def load(self) -> None:
         pass
 
-    # What analyze does: It scans text for API keys, tokens and private keys.
-    #
-    # It runs every pattern in PATTERNS over the text. When a pattern marks a "secret"
-    # part, such as the value in api_key=abc123, only that part is redacted and the
-    # label stays readable. Every match is returned with a high confidence score (0.95).
     def analyze(
         self, text: str, entities: list[str], nlp_artifacts: NlpArtifacts | None = None
     ) -> list[RecognizerResult]:
@@ -143,24 +129,14 @@ class SecretRecognizer(LocalRecognizer):
 class CustomTermRecognizer(LocalRecognizer):
     """Exact (case-insensitive) matches of user-defined terms, each with its own label."""
 
-    # What __init__ does: It prepares one search pattern per custom term, such as
-    # codenames and client names, and tells Presidio which labels (like CODENAME or
-    # CLIENT) it can produce.
     def __init__(self, terms: Mapping[str, str]) -> None:
         self._patterns = [(term_pattern(term), label) for term, label in terms.items()]
         labels = sorted(set(terms.values())) or ["TERM"]
         super().__init__(supported_entities=labels, name="CustomTermRecognizer")
 
-    # What load does: Presidio calls this to load a model. Custom terms are plain text
-    # matches, so there is nothing to load.
     def load(self) -> None:
         pass
 
-    # What analyze does: It finds every occurrence of your custom terms in the text.
-    #
-    # Matching ignores case and only counts whole words, so "Initech" matches "INITECH"
-    # but not "Initechnology". Each match gets full confidence (1.0) and the label you
-    # gave the term.
     def analyze(
         self, text: str, entities: list[str], nlp_artifacts: NlpArtifacts | None = None
     ) -> list[RecognizerResult]:
@@ -183,13 +159,6 @@ class CustomTermRecognizer(LocalRecognizer):
         return results
 
 
-# What build_gliner_recognizer does: It sets up the GLiNER AI model that finds people,
-# organisations and locations.
-#
-# If GLiNER isn't installed it stops with a clear error, because otherwise names would
-# quietly go through unredacted. If you mean to run without it, the error tells you to
-# set NEED2KNOW_NER=off. When it is installed, it hands Presidio a GLiNER recognizer,
-# which downloads the model the first time.
 def build_gliner_recognizer(settings: Settings) -> EntityRecognizer:
     """Load GLiNER through Presidio's recognizer. Downloads the model on first use."""
     try:
@@ -211,13 +180,6 @@ def build_gliner_recognizer(settings: Settings) -> EntityRecognizer:
 
 
 class Detector:
-    # What __init__ does: It assembles everything that finds sensitive data.
-    #
-    # It registers Presidio's built-in pattern finders (email, phone, cards, IP
-    # addresses, IBANs, US SSNs, crypto wallets), our secrets finder, and the GLiNER
-    # model unless NER is turned off. It uses Presidio's "no-op" language engine, so no
-    # spaCy model has to be downloaded. Tests can pass in a fake model instead of
-    # GLiNER.
     def __init__(
         self,
         settings: Settings,
@@ -251,20 +213,10 @@ class Detector:
             supported_languages=["en"],
         )
 
-    # What terms does: It returns a copy of the custom terms loaded at startup, so
-    # callers can count them without being able to change them.
     @property
     def terms(self) -> dict[str, str]:
         return dict(self._terms)
 
-    # What detect does: It finds every sensitive piece of a text and returns where each
-    # one is.
-    #
-    # It adds your custom terms plus any terms reported as missed in this conversation,
-    # asks Presidio to run all the recognizers, skips anything this conversation said is
-    # not private, converts Presidio's type names to the short placeholder labels
-    # (EMAIL_ADDRESS becomes EMAIL), and finally removes overlaps so each character
-    # belongs to at most one span. Blank text returns nothing straight away.
     def detect(
         self,
         text: str,
@@ -302,12 +254,6 @@ class Detector:
         return _resolve_overlaps(spans)
 
 
-# What _resolve_overlaps does: It decides which span wins when two recognizers claim
-# overlapping text.
-#
-# Custom terms always win, then secrets, then whichever has the higher confidence score,
-# then the longer one. It keeps the winners, drops anything that overlaps them, and
-# returns the rest in reading order.
 def _resolve_overlaps(spans: list[Span]) -> list[Span]:
     """Keep the strongest span wherever spans overlap: custom terms, then secrets,
     then the highest score, then the longest."""

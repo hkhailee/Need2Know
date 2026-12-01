@@ -26,22 +26,12 @@ class Restored:
 
 
 class Redactor:
-    # What __init__ does: It connects the redactor to the detector (which finds private
-    # values) and the mapping store (which remembers which placeholder stands for which
-    # value).
     def __init__(self, detector: Detector, store: MappingStore) -> None:
         self.detector = detector
         self.store = store
 
-    # What redact does: It replaces every private value in a text with its placeholder.
-    #
-    # It looks up this conversation's mapping, finds the sensitive spans, and rebuilds
-    # the text with each one swapped for a placeholder like [PERSON_1]. A value seen
-    # before gets the same placeholder again, and a new value gets the next number for
-    # its type. It holds the mapping's lock while doing this so two tool calls can't
-    # hand out the same number twice. It returns the new text and how many values it
-    # replaced.
     def redact(self, text: str, session_id: str) -> Redacted:
+        """Replace sensitive spans with this session's placeholders."""
         mapping = self.store.get(session_id)
         with mapping.lock:
             spans = self.detector.detect(text, mapping.extra_terms, mapping.allowed)
@@ -54,19 +44,11 @@ class Redactor:
         self.store.save(session_id, mapping)
         return Redacted("".join(parts), len(spans))
 
-    # What restore does: It puts the real values back in place of the placeholders.
-    #
-    # It finds everything shaped like a placeholder and looks each one up in this
-    # conversation's mapping. Known ones are swapped for the real value. Unknown ones,
-    # for example because the mapping expired, are left alone and listed, so the caller
-    # can refuse to save rather than writing "[PERSON_1]" into your file.
     def restore(self, text: str, session_id: str) -> Restored:
+        """Swap known placeholders back to real values and list unknown ones."""
         mapping = self.store.get(session_id)
         count, unknown = 0, []
 
-        # What swap does: It handles one placeholder found by restore: it returns the
-        # real value if this conversation knows the placeholder, otherwise it notes it
-        # as unknown and leaves it as is.
         def swap(match: re.Match[str]) -> str:
             nonlocal count
             original = mapping.original_for(match.group(0))
@@ -80,11 +62,6 @@ class Redactor:
         return Restored(restored, count, sorted(set(unknown)))
 
 
-# What redact_to_types does: It hides private values by type only, turning "mail
-# bob@x.io" into "mail [EMAIL]".
-#
-# Unlike redact, it doesn't create or use any conversation mapping. It is used to clean
-# context before it goes into the corrections log.
 def redact_to_types(detector: Detector, text: str) -> str:
     """Replace sensitive spans with `[TYPE]`, with no session mapping. For logs."""
     parts, cursor = [], 0

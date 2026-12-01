@@ -35,13 +35,11 @@ TARGET = "«TARGET»"
 MAX_CONTEXT = 500
 
 
-# What word_shape does: It describes what a value looks like without saying what it is.
-#
-# Capital letters become X, lowercase letters x, digits d, and punctuation and spaces
-# stay as they are. Long runs are cut to four, so "Project Falcon-7" becomes "Xxxxx
-# Xxxxx-d". This lets the log say "it was a capitalised two-word name" without storing
-# the name.
 def word_shape(value: str) -> str:
+    """Character-class shape of a value, e.g. "Project Falcon-7" -> "Xxxxx Xxxxx-d".
+
+    Runs longer than four characters are truncated.
+    """
     shape, last, run = [], "", 0
     for char in value:
         if char.isupper():
@@ -59,38 +57,20 @@ def word_shape(value: str) -> str:
     return "".join(shape)
 
 
-# What _type_only does: It strips the number off a placeholder, turning [PERSON_3] into
-# [PERSON].
-#
-# The numbers are only meaningful inside one conversation, and keeping them in the log
-# could let someone link entries together, so the log keeps just the type.
 def _type_only(match: re.Match[str]) -> str:
     # [PERSON_3] -> [PERSON]; indices could link entries to one session.
     return match.group(0).rsplit("_", 1)[0] + "]"
 
 
 class CorrectionLog:
-    # What __init__ does: It sets up the corrections log with where to write entries and
-    # where the fingerprint key lives.
-    #
-    # It doesn't touch the disk yet. The key is only loaded or created the first time
-    # it's needed.
     def __init__(self, path: Path, key_path: Path) -> None:
         self.path = path
         self._key_path = key_path
         self._key: bytes | None = None
         self._lock = threading.Lock()
 
-    # What _load_key does: It loads the secret key used for fingerprints, creating it
-    # the first time.
-    #
-    # On the very first run it generates 32 random bytes and saves them in a file only
-    # you can read (permissions 600 on macOS and Linux; on Windows your user folder's
-    # access rules do this). After that it reads the same key back, so the same
-    # value always gets the same fingerprint across runs. The "create only if missing"
-    # step is done atomically so two processes starting at once can't overwrite each
-    # other's key.
     def _load_key(self) -> bytes:
+        """Load the HMAC key, creating it (mode 0600, O_EXCL) on first use."""
         if self._key is None:
             self._key_path.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -104,23 +84,11 @@ class CorrectionLog:
                 self._key = key
         return self._key
 
-    # What fingerprint does: It turns a value into a short code that can't be reversed.
-    #
-    # It uses HMAC-SHA256 with the secret key, after lowercasing the value, so
-    # "Bluebird" and "bluebird" give the same code. Two reports about the same value can
-    # be grouped together, but nobody reading the log can work out the value, and
-    # without the key they can't even test guesses against it.
     def fingerprint(self, value: str) -> str:
+        """Keyed, case-insensitive HMAC-SHA256 of a value, truncated to 128 bits."""
         digest = hmac.new(self._load_key(), value.casefold().encode(), hashlib.sha256)
         return digest.hexdigest()[:32]
 
-    # What record does: It writes one correction to the log as a single JSON line.
-    #
-    # The entry says what kind of mistake it was (missed, wrongly redacted, or wrong
-    # type), the expected and predicted types, the value's fingerprint, length, word
-    # count and shape, the already-scrubbed context, and which detector was running. The
-    # value itself is never written. A lock stops two tool calls from writing on top of
-    # each other.
     def record(
         self,
         kind: Kind,
@@ -152,12 +120,6 @@ class CorrectionLog:
         return entry
 
 
-# What scrub_context does: It cleans up the surrounding text before it goes in the log.
-#
-# The value being reported (or its placeholder) is replaced with «TARGET». Everything
-# else in the context is run through the detector again, so any other private values
-# become their type, like [EMAIL], and placeholder numbers are dropped. The result is
-# cut to 500 characters. What's left is safe to keep and still useful for training.
 def scrub_context(context: str, target: str, redact) -> str:
     """Prepare context for the log: mark `target` (a value or a placeholder) as
     «TARGET», redact anything else sensitive, and drop placeholder indices.
