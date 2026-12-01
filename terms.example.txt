@@ -1,0 +1,5 @@
+# Copy to terms.txt (git-ignored) or anywhere, and point NEED2KNOW_TERMS_FILE at it.
+# One term per line, optionally "| LABEL". Unlabelled terms become [TERM_n].
+Project Falcon | CODENAME
+Acme Holdings  | CLIENT
+Bluebird

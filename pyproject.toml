@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "need2know"
+version = "0.1.0"
+description = "Local FastMCP server that redacts private data before Claude sees it and restores it locally on write."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "fastmcp>=2.10",
+    "presidio-analyzer>=2.2.358",
+]
+
+[project.optional-dependencies]
+# GLiNER pulls in PyTorch. It is required for names/companies/locations;
+# without it the server refuses to start unless NEED2KNOW_NER=off.
+# sentencepiece and protobuf are needed to load the default model's
+# (mdeberta-v3) tokenizer; GLiNER does not install them itself.
+ner = ["gliner>=0.2.16", "sentencepiece", "protobuf"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+need2know = "need2know.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/need2know"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
